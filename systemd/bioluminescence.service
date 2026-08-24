@@ -1,0 +1,21 @@
+# Optional: boot straight into the installation.
+# Install (as the user that owns the X session):
+#   mkdir -p ~/.config/systemd/user
+#   cp systemd/bioluminescence.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now bioluminescence
+# Requires auto-login to a graphical (X11) session so DISPLAY is available.
+[Unit]
+Description=Bioluminescence interactive projection
+After=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projection-exp-v1
+Environment=DISPLAY=:0
+ExecStart=%h/projection-exp-v1/scripts/run.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

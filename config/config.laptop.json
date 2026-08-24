@@ -1,0 +1,11 @@
+{
+  "camera": {
+    "pipeline": null,
+    "fallback_device": 0,
+    "width": 1280,
+    "height": 720
+  },
+  "model": {
+    "use_tensorrt": false
+  }
+}

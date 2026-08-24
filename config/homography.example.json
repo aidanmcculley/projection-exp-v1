@@ -1,0 +1,12 @@
+{
+  "_comment": "Output of `python -m calibration.calibrate`. Maps camera PIXEL coords to projector NORMALIZED coords (0..1, top-left origin). camera_points are the operator's clicks on the captured still, in the order of screen_points (1: top-left, 2: top-right, 3: bottom-right, 4: bottom-left).",
+  "created": "2026-08-24T19:30:00Z",
+  "camera_resolution": [1280, 720],
+  "screen_points": [[0.08, 0.08], [0.92, 0.08], [0.92, 0.92], [0.08, 0.92]],
+  "camera_points": [[214.5, 101.0], [1051.2, 96.3], [1088.9, 668.4], [188.1, 679.0]],
+  "homography": [
+    [0.00081, 0.00002, -0.09],
+    [0.00001, 0.00112, -0.11],
+    [0.00000, 0.00003, 1.0]
+  ]
+}

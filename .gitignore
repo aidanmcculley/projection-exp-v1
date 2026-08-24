@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Model weights and device-specific TensorRT engines
+models/*
+!models/.gitkeep
+
+# Per-installation calibration output
+config/homography.json
+
+logs/
+*.log
