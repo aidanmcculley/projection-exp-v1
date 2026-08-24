@@ -1,5 +1,7 @@
 // WebGL2 context setup, capability probing, program/FBO helpers.
 
+import { params } from './params.js';
+
 export function initGL(canvas) {
   const gl = canvas.getContext('webgl2', {
     alpha: false,
@@ -19,10 +21,19 @@ export function initGL(canvas) {
   const caps = {
     // Can we render into half-float textures at all?
     floatRenderable: !!(extColorBufferFloat || extColorBufferHalfFloat),
+    // Full 32-bit float rendering (particle position textures).
+    supportFloat32Renderable: !!extColorBufferFloat,
     // Linear filtering of half-float textures is core WebGL2 for sampling,
     // but some drivers lie — probe below.
     supportLinearFiltering: true,
   };
+
+  // Test hooks: exercise the degraded paths on capable hardware.
+  if (params.FORCE_RGBA8) {
+    caps.floatRenderable = false;
+    caps.supportFloat32Renderable = false;
+    console.warn('FORCE_RGBA8: pretending float rendering is unsupported');
+  }
 
   if (!caps.floatRenderable) {
     console.warn('No float color buffer extension — falling back to RGBA8 (degraded visuals)');
@@ -35,6 +46,12 @@ export function initGL(canvas) {
     if (!caps.supportLinearFiltering) {
       console.warn('Half-float linear filtering unsupported — using manual bilinear advection');
     }
+  } else {
+    caps.supportLinearFiltering = false;
+  }
+  if (params.FORCE_MANUAL && caps.supportLinearFiltering) {
+    caps.supportLinearFiltering = false;
+    console.warn('FORCE_MANUAL: pretending linear filtering is unsupported');
   }
 
   setupQuad(gl);
@@ -59,7 +76,8 @@ function probeFormat(gl, internalFormat, format, type, filter) {
   return ok;
 }
 
-// Fullscreen quad shared by every pass.
+// Fullscreen quad shared by every pass. The VAO handle is kept on the
+// context so passes that bind their own VAO (droplet points) can restore it.
 function setupQuad(gl) {
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
@@ -68,6 +86,7 @@ function setupQuad(gl) {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.quadVao = vao;
 }
 
 export function blit(gl, target) {

@@ -7,9 +7,12 @@ that light up, swirl, and trail when people move through the projected space.
   for multi-person skeletal tracking.
 - Keypoints (with smoothed velocities) stream over WebSocket to a browser.
 - The browser runs a **GPU stable-fluids sim** entirely in WebGL2 fragment
-  shaders — semi-Lagrangian advection, vorticity confinement, Jacobi pressure
-  projection — plus a bioluminescent render pass (palette, plankton sparkles,
-  bloom), displayed fullscreen through the projector.
+  shaders — semi-Lagrangian advection (MacCormack/BFECC for the glow field,
+  so trails stay crisp), vorticity confinement, Jacobi pressure projection —
+  plus a **sculpted-water render pass**: the glow field is shaded as a
+  heightfield with specular white crests and fresnel rims, lit from within by
+  the bioluminescent palette, with a **GPU droplet spray** (16k+ particles
+  flung by the fluid), plankton sparkles, and bloom.
 - A 4-corner homography calibration aligns the camera to the projection, so
   the glow appears exactly where you move.
 
@@ -73,23 +76,32 @@ the full list). The defaults are tuned for glowing algae trails.
 
 | Param | Default | Feel |
 |---|---|---|
-| `?curl=` | 28 | swirl strength (vorticity confinement) |
+| `?curl=` | 32 | swirl strength (vorticity confinement) |
 | `?dye=` | 1024 (720 on Jetson) | glow field resolution |
 | `?sim=` | 256 | velocity grid resolution |
 | `?force=` | 5500 | how hard movement pushes the water |
-| `?radius=` | 0.22 | splat size |
-| `DENSITY_DISSIPATION` | 0.8 | lower = longer trails |
+| `?radius=` | 0.18 | splat size |
+| `?hard=` | 1.35 | splat rim hardness (1.0 = soft gaussian) |
+| `?mac=0` | on | MacCormack sharp advection |
+| `?shading=0` | on | sculpted-water surface lighting |
+| `?height=` | 3.5 | surface relief steepness |
+| `?spec=` | 0.85 | white crest intensity |
+| `?droplets=0` | on | droplet spray |
+| `?dropres=` | 128 | droplet texture side (128→16k, 256→64k) |
+| `DENSITY_DISSIPATION` | 1.1 | lower = longer trails |
 | `VELOCITY_DISSIPATION` | 0.25 | lower = swirls coast longer |
 | `?bloom=0` | on | glow halo |
+| `?degrade=0` | on | FPS auto-degrade ladder (off for benchmarking) |
 | `?fake=1` | off | synthetic dancers |
 | `?debug=1` | off | keypoint overlay |
 | `?ws=` | same host | pose service WebSocket URL |
 
 Keys: **F** fake skeletons · **D** debug overlay · **G** stats readout ·
-**B** bloom toggle.
+**B** bloom · **M** MacCormack · **S** shading · **P** droplets.
 
-If FPS drops below 45 for 2 s the frontend automatically lowers dye
-resolution (1024→720→512), then disables bloom.
+If FPS stays below 45 for 2 s the frontend steps down a quality ladder, one
+step per dip: droplets 16k→8k→4k, MacCormack off, dye 720, droplets off,
+dye 512, bloom off, and finally shading off.
 
 ## Configuration
 

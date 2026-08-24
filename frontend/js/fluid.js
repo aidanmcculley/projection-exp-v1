@@ -13,6 +13,9 @@ export class Fluid {
     this.formats = getFormats(gl, caps);
 
     const defines = caps.supportLinearFiltering ? [] : ['MANUAL_FILTERING'];
+    // MacCormack needs linear filtering; on the fallback path the plain
+    // semi-Lagrangian advection is used regardless of params.MACCORMACK.
+    this.canMacCormack = caps.supportLinearFiltering && caps.floatRenderable;
     this.programs = {
       copy: new Program(gl, S.baseVertex, S.copyFrag),
       clear: new Program(gl, S.baseVertex, S.clearFrag),
@@ -24,6 +27,9 @@ export class Fluid {
       pressure: new Program(gl, S.baseVertex, S.pressureFrag),
       gradientSubtract: new Program(gl, S.baseVertex, S.gradientSubtractFrag),
     };
+    if (this.canMacCormack) {
+      this.programs.maccormack = new Program(gl, S.baseVertex, S.advectionMacCormackFrag);
+    }
 
     this.initFramebuffers();
   }
@@ -47,12 +53,16 @@ export class Fluid {
 
     this.velocity?.dispose();
     this.dye?.dispose();
+    this.dyeTemp?.dispose();
     this.curl?.dispose();
     this.divergence?.dispose();
     this.pressure?.dispose();
 
     this.velocity = createDoubleFBO(gl, sim.width, sim.height, f.rg.internal, f.rg.format, f.rg.type, f.filter);
     this.dye = createDoubleFBO(gl, dye.width, dye.height, f.rgba.internal, f.rgba.format, f.rgba.type, f.filter);
+    this.dyeTemp = this.canMacCormack
+      ? createFBO(gl, dye.width, dye.height, f.rgba.internal, f.rgba.format, f.rgba.type, f.filter)
+      : null;
     this.curl = createFBO(gl, sim.width, sim.height, f.r.internal, f.r.format, f.r.type, gl.NEAREST);
     this.divergence = createFBO(gl, sim.width, sim.height, f.r.internal, f.r.format, f.r.type, gl.NEAREST);
     this.pressure = createDoubleFBO(gl, sim.width, sim.height, f.r.internal, f.r.format, f.r.type, gl.NEAREST);
@@ -127,13 +137,34 @@ export class Fluid {
     blit(gl, velocity.write);
     velocity.swap();
 
-    if (!this.caps.supportLinearFiltering) {
-      gl.uniform2f(p.advection.uniforms.dyeTexelSize, this.dye.texelSizeX, this.dye.texelSizeY);
+    if (params.MACCORMACK && this.canMacCormack) {
+      // Pass 1: forward advect into dyeTemp (no dissipation yet).
+      gl.uniform1i(p.advection.uniforms.uVelocity, velocity.read.attach(0));
+      gl.uniform1i(p.advection.uniforms.uSource, this.dye.read.attach(1));
+      gl.uniform1f(p.advection.uniforms.dissipation, 0);
+      blit(gl, this.dyeTemp);
+
+      // Pass 2: BFECC correction + neighbor clamp + dissipation.
+      const m = p.maccormack;
+      m.bind();
+      gl.uniform2f(m.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY);
+      gl.uniform2f(m.uniforms.dyeTexelSize, this.dye.texelSizeX, this.dye.texelSizeY);
+      gl.uniform1i(m.uniforms.uVelocity, velocity.read.attach(0));
+      gl.uniform1i(m.uniforms.uPhiN, this.dye.read.attach(1));
+      gl.uniform1i(m.uniforms.uPhiHat, this.dyeTemp.attach(2));
+      gl.uniform1f(m.uniforms.dt, dt);
+      gl.uniform1f(m.uniforms.dissipation, params.DENSITY_DISSIPATION);
+      blit(gl, this.dye.write);
+      this.dye.swap();
+    } else {
+      if (!this.caps.supportLinearFiltering) {
+        gl.uniform2f(p.advection.uniforms.dyeTexelSize, this.dye.texelSizeX, this.dye.texelSizeY);
+      }
+      gl.uniform1i(p.advection.uniforms.uVelocity, velocity.read.attach(0));
+      gl.uniform1i(p.advection.uniforms.uSource, this.dye.read.attach(1));
+      gl.uniform1f(p.advection.uniforms.dissipation, params.DENSITY_DISSIPATION);
+      blit(gl, this.dye.write);
+      this.dye.swap();
     }
-    gl.uniform1i(p.advection.uniforms.uVelocity, velocity.read.attach(0));
-    gl.uniform1i(p.advection.uniforms.uSource, this.dye.read.attach(1));
-    gl.uniform1f(p.advection.uniforms.dissipation, params.DENSITY_DISSIPATION);
-    blit(gl, this.dye.write);
-    this.dye.swap();
   }
 }

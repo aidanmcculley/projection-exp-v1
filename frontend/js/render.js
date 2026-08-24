@@ -99,6 +99,17 @@ export class Renderer {
     gl.uniform1f(p.display.uniforms.uBackgroundLevel, params.BACKGROUND_LEVEL);
     gl.uniform1f(p.display.uniforms.uSparkles, params.SPARKLES ? 1 : 0);
     gl.uniform1f(p.display.uniforms.uBloomEnabled, bloomOn ? 1 : 0);
+    gl.uniform2f(p.display.uniforms.uDyeTexel, fluid.dye.texelSizeX, fluid.dye.texelSizeY);
+    gl.uniform1f(p.display.uniforms.uShading, params.SHADING ? 1 : 0);
+    gl.uniform1f(p.display.uniforms.uHeightScale, params.HEIGHT_SCALE);
+    gl.uniform1f(p.display.uniforms.uSpecPower, params.SPEC_POWER);
+    gl.uniform1f(p.display.uniforms.uSpecIntensity, params.SPEC_INTENSITY);
+    const lx = params.LIGHT_DIR_X, ly = params.LIGHT_DIR_Y, lz = params.LIGHT_DIR_Z;
+    const ll = Math.hypot(lx, ly, lz) || 1;
+    gl.uniform3f(p.display.uniforms.uLightDir, lx / ll, ly / ll, lz / ll);
+    gl.uniform1f(p.display.uniforms.uEdgeThreshold, params.EDGE_THRESHOLD);
+    gl.uniform1f(p.display.uniforms.uEdgeSharpness, params.EDGE_SHARPNESS);
+    gl.uniform1f(p.display.uniforms.uGlowMix, params.GLOW_MIX);
     blit(gl, null);
   }
 }

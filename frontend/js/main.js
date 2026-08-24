@@ -5,6 +5,7 @@ import { params, applyUrlOverrides, readout } from './params.js';
 import { initGL } from './gl.js';
 import { Fluid } from './fluid.js';
 import { Renderer } from './render.js';
+import { ParticleSystem } from './particles.js';
 import { attachPointerInput } from './input.js';
 import { SkeletonInput, drawDebugOverlay } from './skeleton.js';
 import { FakeSkeleton } from './fakeskeleton.js';
@@ -17,7 +18,7 @@ const statusEl = document.getElementById('status');
 const readoutEl = document.getElementById('readout');
 const errorEl = document.getElementById('error');
 
-let gl, caps, fluid, renderer, skeleton, fake;
+let gl, caps, fluid, renderer, particles, skeleton, fake;
 
 function resizeCanvas() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -38,12 +39,24 @@ try {
   ({ gl, caps } = initGL(canvas));
   fluid = new Fluid(gl, caps);
   renderer = new Renderer(gl, caps);
+  particles = new ParticleSystem(gl, caps);
+  fluid.particles = particles; // splat.js spawns droplets through this handle
   attachPointerInput(canvas, gl, fluid);
   skeleton = new SkeletonInput(gl, fluid, statusEl);
   skeleton.connect();
   fake = new FakeSkeleton(skeleton);
   // Console/debug handle (also used by automated tests).
-  window.__biolum = { gl, caps, fluid, renderer, skeleton, params };
+  window.__biolum = {
+    gl, caps, fluid, renderer, particles, skeleton, params,
+    // Float readback of any FBO region — verification helper.
+    readFBO(fbo, x, y, w, h) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.fbo);
+      const buf = new Float32Array(w * h * 4);
+      gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, buf);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return Array.from(buf);
+    },
+  };
 } catch (e) {
   errorEl.textContent = String(e.message || e);
   errorEl.style.display = 'block';
@@ -66,27 +79,48 @@ window.addEventListener('keydown', (e) => {
     case 'b':
       params.BLOOM = !params.BLOOM;
       break;
+    case 'm':
+      params.MACCORMACK = !params.MACCORMACK;
+      break;
+    case 's':
+      params.SHADING = !params.SHADING;
+      break;
+    case 'p':
+      params.DROPLETS = !params.DROPLETS;
+      break;
   }
 });
 
 // ---- auto-degrade ---------------------------------------------------------
-const DYE_STEPS = [1024, 720, 512];
+// Ordered ladder: one step per sustained (2s) dip below 45fps. Droplets and
+// MacCormack are the new marginal costs and go first; shading is the
+// headline look, so it goes last.
+const DEGRADE_LADDER = [
+  ['droplets 8k', () => particles.enabled && (particles.drawCount = Math.floor(particles.numParticles / 2))],
+  ['droplets 4k', () => particles.enabled && (particles.drawCount = Math.floor(particles.numParticles / 4))],
+  ['maccormack off', () => params.MACCORMACK && !(params.MACCORMACK = false)],
+  ['dye 720', () => params.DYE_RESOLUTION > 720 && (params.DYE_RESOLUTION = 720, fluid.initFramebuffers(), true)],
+  ['droplets off', () => params.DROPLETS && !(params.DROPLETS = false)],
+  ['dye 512', () => params.DYE_RESOLUTION > 512 && (params.DYE_RESOLUTION = 512, fluid.initFramebuffers(), true)],
+  ['bloom off', () => params.BLOOM && !(params.BLOOM = false)],
+  ['shading off', () => params.SHADING && !(params.SHADING = false)],
+];
+let degradeStep = 0;
 let slowSince = null;
 let fpsEMA = 60;
 
 function autoDegrade(now, dt) {
   fpsEMA = 0.95 * fpsEMA + 0.05 * (1 / dt);
+  if (!params.AUTODEGRADE) return;
   if (fpsEMA < 45) {
     if (slowSince == null) slowSince = now;
     if (now - slowSince > 2000) {
-      const idx = DYE_STEPS.findIndex((r) => r < params.DYE_RESOLUTION);
-      if (idx >= 0) {
-        params.DYE_RESOLUTION = DYE_STEPS[idx];
-        fluid.initFramebuffers();
-        console.warn(`auto-degrade: dye resolution -> ${params.DYE_RESOLUTION}`);
-      } else if (params.BLOOM) {
-        params.BLOOM = false;
-        console.warn('auto-degrade: bloom off');
+      while (degradeStep < DEGRADE_LADDER.length) {
+        const [label, apply] = DEGRADE_LADDER[degradeStep++];
+        if (apply()) {
+          console.warn(`auto-degrade: ${label}`);
+          break;
+        }
       }
       slowSince = null;
       fpsEMA = 60;
@@ -111,14 +145,21 @@ function frame(nowMs) {
 
   if (params.FAKE) fake.update(timeSec);
 
-  fluid.step(dt > 0 ? dt : 1 / 60);
+  const simDt = dt > 0 ? dt : 1 / 60;
+  fluid.step(simDt);
+  particles.update(simDt, fluid, timeSec);
+  particles.deposit(fluid);          // faint wakes into the dye (pre-bloom)
   renderer.render(fluid, timeSec);
+  particles.renderOverlay();         // crisp spray above the tonemap
 
   if (params.DEBUG) {
     drawDebugOverlay(overlay.getContext('2d'), skeleton.lastPacket);
   }
   if (readoutEl.style.display === 'block') {
-    readoutEl.textContent = `fps ${fpsEMA.toFixed(0)}\n${readout()}`;
+    readoutEl.textContent = `fps ${fpsEMA.toFixed(0)}\n${readout({
+      maccormack: params.MACCORMACK && fluid.canMacCormack ? 'on' : 'off',
+      droplets: particles.active() ? `${particles.drawCount}/${particles.numParticles}` : 'off',
+    })}`;
   }
 
   autoDegrade(nowMs, dt > 0 ? dt : 1 / 60);

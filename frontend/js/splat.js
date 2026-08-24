@@ -16,6 +16,7 @@ export function splat(gl, fluid, x, y, dx, dy, color, radiusScale = 1) {
   gl.uniform1f(p.uniforms.uAspectRatio, aspect);
   gl.uniform2f(p.uniforms.uPoint, x, glY);
   gl.uniform1f(p.uniforms.uRadius, radius);
+  gl.uniform1f(p.uniforms.uHardness, params.SPLAT_HARDNESS);
 
   // Velocity impulse: dx/dy are normalized-units-per-second; flip y for GL.
   gl.uniform1i(p.uniforms.uTarget, fluid.velocity.read.attach(0));
@@ -27,6 +28,9 @@ export function splat(gl, fluid, x, y, dx, dy, color, radiusScale = 1) {
   gl.uniform3f(p.uniforms.uColor, color[0], color[1], color[2]);
   blit(gl, fluid.dye.write);
   fluid.dye.swap();
+
+  // Droplet spray: every input path (pose, mouse, fake) funnels through here.
+  fluid.particles?.queueSpawn(x, glY, dx, -dy, Math.hypot(dx, dy));
 }
 
 function correctRadius(radius, aspect) {
